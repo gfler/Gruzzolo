@@ -48,7 +48,12 @@ function doGet(e) {
   try {
     // ritorno dalla banca dopo l'autorizzazione
     if (p.code) return completaAuth_(p);
-    if (p.error) return testo_('❌ Autorizzazione non completata: ' + (p.error_description || p.error));
+    if (p.error) {
+      log_('ritorno dalla banca con errore', p.error + ' / ' + (p.error_description || ''));
+      PROP.setProperty('ULTIMO_ERRORE', 'Autorizzazione annullata: ' + (p.error_description || p.error) + '. Riprova e completa TUTTE le conferme isybank senza chiudere la pagina.');
+      return testo_('❌ Autorizzazione non completata: ' + (p.error_description || p.error) +
+        '\n\nRiprova: genera un link NUOVO, conferma con l\'impronta e poi lascia la pagina aperta finché arriva "isybank collegata".');
+    }
     if (!auth_(p.token)) return json_({ ok: false, error: 'Token non valido' });
     switch (p.action) {
       case 'connect':
@@ -134,17 +139,23 @@ function ebFetch_(method, path, payload) {
 function avviaAuth_() {
   var nome = PROP.getProperty('EB_ASPSP_NAME') || 'Isybank';
   var redirect = PROP.getProperty('REDIRECT_URL') || ScriptApp.getService().getUrl();
-  var secondi = 90 * 86400;
+  var secondi = 89 * 86400;
   try {
     var a = ebFetch_('get', '/aspsps?country=IT&psu_type=personal');
     var b = (a.aspsps || []).filter(function (x) { return x.name.toLowerCase() === nome.toLowerCase(); })[0];
     if (!b) throw new Error('Banca "' + nome + '" non trovata su Enable Banking. Esegui testCollegamento() per vedere il nome esatto e mettilo in EB_ASPSP_NAME.');
-    if (b.maximum_consent_validity) secondi = Math.min(b.maximum_consent_validity - 3600, 180 * 86400);
+    if (b.maximum_consent_validity) secondi = Math.min(b.maximum_consent_validity - 3600, 179 * 86400);
   } catch (e) { if (/non trovata/.test(e.message)) throw e; }
   var state = Utilities.getUuid();
   PROP.setProperty('AUTH_STATE', state);
   var r = ebFetch_('post', '/auth', {
-    access: { valid_until: new Date(Date.now() + secondi * 1000).toISOString() },
+    access: {
+      valid_until: new Date(Date.now() + secondi * 1000).toISOString(),
+      balances: true,
+      transactions: true,
+      // niente storico oltre 90 giorni: evita la SECONDA conferma (SCA extra) che isybank chiede
+      transactions_extended_history: false
+    },
     aspsp: { name: nome, country: 'IT' },
     state: state,
     redirect_url: redirect,
@@ -189,7 +200,7 @@ function syncBanca() {
   }
   var ultimo = PROP.getProperty('LAST_SYNC');
   // Molte banche italiane danno al massimo 90 giorni di storico: si prova dal più lungo al più corto
-  var tentativi = ultimo ? [giorni_(new Date(ultimo), -10)] : [giorni_(new Date(), -365), giorni_(new Date(), -89), giorni_(new Date(), -30)];
+  var tentativi = ultimo ? [giorni_(new Date(ultimo), -10)] : [giorni_(new Date(), -89), giorni_(new Date(), -30)];
   var nuovi = [], errori = [];
   conti.forEach(function (c) {
     for (var i = 0; i < tentativi.length; i++) {
