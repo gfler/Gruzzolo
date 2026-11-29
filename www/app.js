@@ -702,9 +702,11 @@
       case 'sync': syncBanca(); break;
       case 'connect':
         if (!S.cfg.url || !S.cfg.token) { vai('set'); toast('Inserisci prima URL e token del backend'); break; }
-        var cu = S.cfg.url + '?action=connect&token=' + encodeURIComponent(S.cfg.token);
-        if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) location.href = cu; // nell'APK si apre nel browser del telefono
-        else window.open(cu, '_blank');
+        toast('Preparo il collegamento…'); spinner(true);
+        api('action=connect&format=json').then(function (j) {
+          spinner(false);
+          location.href = j.url; // nell'APK si apre nel browser del telefono
+        }).catch(function (er) { spinner(false); toast('Collegamento: ' + er.message); });
         break;
       case 'save-cfg':
         S.cfg.url = $('#cfgUrl').value.trim(); S.cfg.token = $('#cfgTok').value.trim(); S.cfg.demo = false; save(LS_CFG, S.cfg);

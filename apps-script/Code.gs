@@ -48,14 +48,13 @@ function doGet(e) {
   try {
     // ritorno dalla banca dopo l'autorizzazione
     if (p.code) return completaAuth_(p);
-    if (p.error) return html_('❌ Autorizzazione non completata', (p.error_description || p.error));
+    if (p.error) return testo_('❌ Autorizzazione non completata: ' + (p.error_description || p.error));
     if (!auth_(p.token)) return json_({ ok: false, error: 'Token non valido' });
     switch (p.action) {
       case 'connect':
         var url = avviaAuth_();
-        return html_('Collega isybank',
-          'Ora vai sulla pagina della banca e conferma l\'accesso <b>in sola lettura</b> dall\'app isybank.<br><br>' +
-          '<a class="btn" href="' + url + '" target="_top">Continua su Enable Banking →</a>');
+        if (p.format === 'json') return json_({ ok: true, url: url });
+        return testo_('Per collegare isybank copia questo link e aprilo nel browser:\n\n' + url + '\n\n(Conferma con l\'app isybank e attendi la pagina "isybank collegata".)');
       case 'sync':
         return json_({ ok: true, nuovi: syncBanca(), stato: stato_() });
       default:
@@ -63,7 +62,7 @@ function doGet(e) {
     }
   } catch (err) {
     log_('doGet', err);
-    if (p.action === 'connect' || p.code) return html_('Errore', String(err.message || err));
+    if (p.code || (p.action === 'connect' && p.format !== 'json')) return testo_('❌ Errore: ' + String(err.message || err));
     return json_({ ok: false, error: String(err.message || err) });
   }
 }
@@ -158,7 +157,7 @@ function avviaAuth_() {
 function completaAuth_(p) {
   log_('ritorno dalla banca', 'code ricevuto, state ' + (p.state === PROP.getProperty('AUTH_STATE') ? 'ok' : 'NON valido'));
   if (!p.state || p.state !== PROP.getProperty('AUTH_STATE')) {
-    return html_('Link scaduto', 'Riapri "Collega banca" dall\'app e riprova.');
+    return testo_('⚠️ Link scaduto: riapri "Collega isybank" dall\'app e riprova (usa solo l\'ultimo link generato).');
   }
   var s = ebFetch_('post', '/sessions', { code: p.code });
   var conti = (s.accounts || []).filter(function (a) { return a && a.uid; }).map(function (a) {
@@ -171,10 +170,11 @@ function completaAuth_(p) {
   PROP.deleteProperty('AUTH_STATE');
   PROP.deleteProperty('LAST_SYNC');
   var n = 0, extra = '';
-  try { n = syncBanca(); } catch (e) { extra = '<br><br><b>⚠️ Primo download non riuscito:</b><br><small>' + e.message + '</small><br>Mandami questo messaggio.'; }
-  if (!conti.length) extra += '<br><br><b>⚠️ La banca non ha restituito nessun conto.</b> Controlla di aver fatto "Activate by linking accounts" su Enable Banking con lo stesso conto.';
-  return html_('✅ isybank collegata', 'Conti: ' + conti.map(function (c) { return c.nome; }).join(', ') +
-    '<br>Movimenti importati: <b>' + n + '</b>' + extra + '<br><br>Puoi chiudere questa pagina e tornare su Gruzzolo.');
+  try { n = syncBanca(); } catch (e) { extra = '\n\n⚠️ Primo download non riuscito: ' + e.message; }
+  conti = JSON.parse(PROP.getProperty('ACCOUNTS') || '[]');
+  if (!conti.length) extra += '\n\n⚠️ La banca non ha restituito nessun conto.';
+  return testo_('✅ isybank collegata!\n\nConti: ' + conti.map(function (c) { return c.nome; }).join(', ') +
+    '\nMovimenti importati: ' + n + extra + '\n\nPuoi chiudere questa pagina e tornare su Gruzzolo.');
 }
 
 /* ----------------------------------------------------------- SYNC */
@@ -473,6 +473,7 @@ function cacheAi_() {
   return out;
 }
 function auth_(t) { var k = PROP.getProperty('API_TOKEN'); return k && t && String(t) === k; }
+function testo_(t) { return ContentService.createTextOutput(t).setMimeType(ContentService.MimeType.TEXT); }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function html_(titolo, corpo) {
   return HtmlService.createHtmlOutput(
