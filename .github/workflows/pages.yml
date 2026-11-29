@@ -1,9 +1,7 @@
 name: Pubblica web app (GitHub Pages)
 
+# Avvio manuale: prima attiva Settings → Pages → Source: GitHub Actions
 on:
-  push:
-    branches: [main]
-    paths: ['www/**']
   workflow_dispatch: {}
 
 permissions:

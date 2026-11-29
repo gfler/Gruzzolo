@@ -82,7 +82,7 @@ Nello Sheet compaiono i fogli `Movimenti`, `Regole`, `Esercenti AI` e `Log`.
 2. Aprilo dal telefono e consenti "installa app da fonti sconosciute" per il browser o per l'app File.
 3. Gli aggiornamenti si installano sopra la versione vecchia, perché la firma è fissa (`keystore/debug.keystore`).
 
-**In alternativa, la web app (PWA).** Su GitHub vai in **Settings → Pages → Source: GitHub Actions**. Poi apri `https://gfler.github.io/Gruzzolo/` e scegli **Aggiungi a schermata Home**.
+**In alternativa, la web app (PWA).** Su GitHub vai in **Settings → Pages → Source: GitHub Actions**, poi in **Actions → Pubblica web app → Run workflow**. Infine apri `https://gfler.github.io/Gruzzolo/` e scegli **Aggiungi a schermata Home**.
 
 ## 7. Collega la banca dall'app
 
