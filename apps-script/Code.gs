@@ -170,7 +170,8 @@ function completaAuth_(p) {
   PROP.deleteProperty('AUTH_STATE');
   PROP.deleteProperty('LAST_SYNC');
   var n = 0, extra = '';
-  try { n = syncBanca(); } catch (e) { extra = '<br><small>Primo download non riuscito: ' + e.message + '</small>'; }
+  try { n = syncBanca(); } catch (e) { extra = '<br><br><b>⚠️ Primo download non riuscito:</b><br><small>' + e.message + '</small><br>Mandami questo messaggio.'; }
+  if (!conti.length) extra += '<br><br><b>⚠️ La banca non ha restituito nessun conto.</b> Controlla di aver fatto "Activate by linking accounts" su Enable Banking con lo stesso conto.';
   return html_('✅ isybank collegata', 'Conti: ' + conti.map(function (c) { return c.nome; }).join(', ') +
     '<br>Movimenti importati: <b>' + n + '</b>' + extra + '<br><br>Puoi chiudere questa pagina e tornare su Gruzzolo.');
 }
@@ -178,34 +179,61 @@ function completaAuth_(p) {
 /* ----------------------------------------------------------- SYNC */
 function syncBanca() {
   var conti = JSON.parse(PROP.getProperty('ACCOUNTS') || '[]');
-  if (!conti.length) return 0;
-  var ultimo = PROP.getProperty('LAST_SYNC');
-  var da = ultimo ? giorni_(new Date(ultimo), -10) : giorni_(new Date(), -365);
-  var nuovi = [];
-  try {
-    conti.forEach(function (c) {
-      var ck = null, giri = 0;
-      do {
-        var q = '?date_from=' + da + (ck ? '&continuation_key=' + encodeURIComponent(ck) : '');
-        var r = ebFetch_('get', '/accounts/' + c.uid + '/transactions' + q);
-        (r.transactions || []).forEach(function (t) {
-          if (t.status && t.status !== 'BOOK') return;   // i movimenti in attesa arrivano quando contabilizzati
-          nuovi.push(daEB_(t, c));
-        });
-        ck = r.continuation_key; giri++;
-      } while (ck && giri < 60);
-    });
-  } catch (e) {
-    if (e.status === 401 || e.status === 403 || e.status === 422 || /expired|revoked|invalid session|access/i.test(e.message)) {
-      PROP.setProperty('STATO', 'scaduto');
-    }
-    log_('syncBanca', e);
-    throw e;
+  if (!conti.length) {
+    PROP.setProperty('ULTIMO_ERRORE', 'Nessun conto collegato: rifai "Collega isybank" dall\'app.');
+    return 0;
   }
+  var ultimo = PROP.getProperty('LAST_SYNC');
+  // Molte banche italiane danno al massimo 90 giorni di storico: si prova dal più lungo al più corto
+  var tentativi = ultimo ? [giorni_(new Date(ultimo), -10)] : [giorni_(new Date(), -365), giorni_(new Date(), -89), giorni_(new Date(), -30)];
+  var nuovi = [], errori = [];
+  conti.forEach(function (c) {
+    for (var i = 0; i < tentativi.length; i++) {
+      try {
+        nuovi = nuovi.concat(scaricaConto_(c, tentativi[i]));
+        return;
+      } catch (e) {
+        errori.push(c.nome + ' (dal ' + tentativi[i] + '): ' + e.message);
+        log_('syncBanca ' + c.nome + ' dal ' + tentativi[i], e);
+        if (e.status === 401 || /expired|revoked|invalid session|session.*not.*(found|valid)/i.test(e.message)) {
+          PROP.setProperty('STATO', 'scaduto');
+          break;
+        }
+      }
+    }
+  });
   var n = aggiungi_(nuovi, 'banca');
-  PROP.setProperty('LAST_SYNC', new Date().toISOString());
-  PROP.setProperty('STATO', 'collegato');
+  if (nuovi.length || !errori.length) {
+    PROP.setProperty('LAST_SYNC', new Date().toISOString());
+    if (PROP.getProperty('STATO') !== 'scaduto') PROP.setProperty('STATO', 'collegato');
+    PROP.deleteProperty('ULTIMO_ERRORE');
+  }
+  if (errori.length) PROP.setProperty('ULTIMO_ERRORE', errori.join(' | ').slice(0, 900));
+  if (errori.length && !nuovi.length) throw new Error(errori[errori.length - 1]);
   return n;
+}
+
+function scaricaConto_(c, da) {
+  var out = [], ck = null, giri = 0;
+  do {
+    var q = '?date_from=' + da + (ck ? '&continuation_key=' + encodeURIComponent(ck) : '');
+    var r = ebFetch_('get', '/accounts/' + c.uid + '/transactions' + q);
+    (r.transactions || []).forEach(function (t) {
+      if (t.status && t.status !== 'BOOK') return;   // i movimenti in attesa arrivano quando contabilizzati
+      out.push(daEB_(t, c));
+    });
+    ck = r.continuation_key; giri++;
+  } while (ck && giri < 60);
+  return out;
+}
+
+/** Esegui dall'editor se qualcosa non va: scrive nel log tutto lo stato */
+function diagnosi() {
+  ['STATO', 'VALID_UNTIL', 'LAST_SYNC', 'SESSION_ID', 'ACCOUNTS', 'ULTIMO_ERRORE', 'REDIRECT_URL', 'EB_APP_ID'].forEach(function (k) {
+    Logger.log(k + ' = ' + PROP.getProperty(k));
+  });
+  Logger.log('Movimenti nel foglio: ' + Math.max(0, foglio_(SH_TX).getLastRow() - 1));
+  try { Logger.log('Sync: ' + syncBanca() + ' nuovi movimenti'); } catch (e) { Logger.log('ERRORE sync: ' + e.message); }
 }
 
 function daEB_(t, conto) {
@@ -390,7 +418,8 @@ function stato_() {
     scadenza: PROP.getProperty('VALID_UNTIL') || '',
     ultimoSync: PROP.getProperty('LAST_SYNC') || '',
     conti: JSON.parse(PROP.getProperty('ACCOUNTS') || '[]').map(function (c) { return c.nome; }),
-    ai: !!PROP.getProperty('GROQ_API_KEY')
+    ai: !!PROP.getProperty('GROQ_API_KEY'),
+    errore: PROP.getProperty('ULTIMO_ERRORE') || ''
   };
 }
 

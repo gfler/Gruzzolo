@@ -47,8 +47,10 @@
     return api('action=data').then(function (j) {
       S.tx = (j.movimenti || []).map(daArray); S.regole = j.regole || []; S.stato = j.stato;
       save(LS_CACHE, { tx: S.tx, regole: S.regole, stato: S.stato, quando: Date.now() });
+      if (!S.tx.length && S.stato && S.stato.errore) toast('La banca ha dato un errore: guarda Impostazioni');
+      else if (!S.tx.length) toast('Collegato, ma ancora 0 movimenti: tocca “Aggiorna ora”');
       render();
-    }).catch(function (e) { toast('Errore: ' + e.message); })
+    }).catch(function (e) { toast(/Unexpected token|JSON/.test(e.message) ? 'Il backend non risponde in JSON: controlla l\'URL /exec e che l\'accesso sia “Chiunque”' : 'Errore: ' + e.message); })
       .then(function () { S.caricamento = false; spinner(false); });
   }
   function syncBanca() {
@@ -401,6 +403,7 @@
       if (st.conti && st.conti.length) h += '<div class="row"><span>Conti</span><span>' + esc(st.conti.join(', ')) + '</span></div>';
       if (st.scadenza) h += '<div class="row"><span>Consenso valido fino al</span><span>' + new Date(st.scadenza).toLocaleDateString('it-IT') + '</span></div>';
       if (st.ultimoSync) h += '<div class="row"><span>Ultimo aggiornamento</span><span>' + new Date(st.ultimoSync).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) + '</span></div>';
+      if (st.errore) h += '<div class="banner bad" style="margin-top:10px;font-size:13px;word-break:break-word">Ultimo errore dalla banca:<br>' + esc(st.errore) + '</div>';
       h += '<div class="row"><span>Categorie AI (Groq)</span><span>' + (st.ai ? 'attive' : 'spente') + '</span></div>';
       h += '<div class="btns"><button class="btn" data-act="connect">' + (st.stato === 'collegato' ? 'Rinnova consenso' : 'Collega isybank') + '</button><button class="btn sec" data-act="sync">Aggiorna ora</button></div>';
     }
