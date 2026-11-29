@@ -156,11 +156,12 @@ function avviaAuth_() {
 }
 
 function completaAuth_(p) {
+  log_('ritorno dalla banca', 'code ricevuto, state ' + (p.state === PROP.getProperty('AUTH_STATE') ? 'ok' : 'NON valido'));
   if (!p.state || p.state !== PROP.getProperty('AUTH_STATE')) {
     return html_('Link scaduto', 'Riapri "Collega banca" dall\'app e riprova.');
   }
   var s = ebFetch_('post', '/sessions', { code: p.code });
-  var conti = (s.accounts || []).map(function (a) {
+  var conti = (s.accounts || []).filter(function (a) { return a && a.uid; }).map(function (a) {
     return { uid: a.uid, nome: a.name || a.product || a.cash_account_type || 'Conto', iban: (a.account_id && a.account_id.iban) || '', valuta: a.currency || 'EUR' };
   });
   PROP.setProperty('SESSION_ID', s.session_id || '');
@@ -179,8 +180,11 @@ function completaAuth_(p) {
 /* ----------------------------------------------------------- SYNC */
 function syncBanca() {
   var conti = JSON.parse(PROP.getProperty('ACCOUNTS') || '[]');
+  if (!conti.length && PROP.getProperty('SESSION_ID')) conti = recuperaConti_();
   if (!conti.length) {
-    PROP.setProperty('ULTIMO_ERRORE', 'Nessun conto collegato: rifai "Collega isybank" dall\'app.');
+    PROP.setProperty('ULTIMO_ERRORE', PROP.getProperty('SESSION_ID')
+      ? 'La sessione con la banca non contiene conti: rifai "Collega isybank" e, sulla pagina della banca, seleziona il conto.'
+      : 'La banca non è mai tornata allo script dopo l\'autorizzazione (nessuna sessione). Rifai "Collega isybank" dall\'app e arriva fino alla pagina verde "isybank collegata".');
     return 0;
   }
   var ultimo = PROP.getProperty('LAST_SYNC');
@@ -211,6 +215,22 @@ function syncBanca() {
   if (errori.length) PROP.setProperty('ULTIMO_ERRORE', errori.join(' | ').slice(0, 900));
   if (errori.length && !nuovi.length) throw new Error(errori[errori.length - 1]);
   return n;
+}
+
+// Se la sessione esiste ma i conti non sono stati salvati, li richiede a Enable Banking
+function recuperaConti_() {
+  var s = ebFetch_('get', '/sessions/' + PROP.getProperty('SESSION_ID'));
+  var lista = s.accounts_data || s.accounts || [];
+  var conti = lista.map(function (a) {
+    if (typeof a === 'string') return { uid: a, nome: 'Conto', iban: '', valuta: 'EUR' };
+    return { uid: a.uid, nome: a.name || a.product || 'Conto', iban: (a.account_id && a.account_id.iban) || a.identification_hash || '', valuta: a.currency || 'EUR' };
+  }).filter(function (c) { return c.uid; });
+  if (conti.length) {
+    PROP.setProperty('ACCOUNTS', JSON.stringify(conti));
+    if (s.access && s.access.valid_until) PROP.setProperty('VALID_UNTIL', s.access.valid_until);
+  }
+  log_('recuperaConti', 'sessione ' + (s.status || '') + ', conti trovati: ' + conti.length);
+  return conti;
 }
 
 function scaricaConto_(c, da) {
