@@ -1,0 +1,7 @@
+{
+  "appId": "it.gfler.gruzzolo",
+  "appName": "Gruzzolo",
+  "webDir": "www",
+  "android": { "backgroundColor": "#0b1020" },
+  "server": { "androidScheme": "https" }
+}

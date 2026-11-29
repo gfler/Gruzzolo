@@ -1,0 +1,64 @@
+name: Costruisci APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Dipendenze
+        run: npm install
+
+      - name: Progetto Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Icone
+        continue-on-error: true
+        run: npx @capacitor/assets generate --android --iconBackgroundColor '#0b1020' --splashBackgroundColor '#0b1020'
+
+      - name: Firma fissa (così gli aggiornamenti si installano sopra la versione vecchia)
+        run: |
+          mkdir -p ~/.android
+          cp keystore/debug.keystore ~/.android/debug.keystore
+
+      - name: Compila
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../Gruzzolo.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gruzzolo-apk
+          path: Gruzzolo.apk
+
+      - name: Pubblica nelle Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Gruzzolo v1.0.${{ github.run_number }}
+          body: Scarica **Gruzzolo.apk** qui sotto e aprilo dal telefono per installarlo.
+          files: Gruzzolo.apk
+          make_latest: true
