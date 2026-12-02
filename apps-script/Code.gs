@@ -27,7 +27,7 @@ function setup() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'syncBanca') ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('syncBanca').timeBased().everyHours(4).create();
+  ScriptApp.newTrigger('syncBanca').timeBased().everyHours(6).create();
   Logger.log('✅ Setup completato.');
   Logger.log('🔑 TOKEN per l\'app: ' + PROP.getProperty('API_TOKEN'));
   Logger.log('🔗 URL web app (dopo il deploy): ' + (PROP.getProperty('REDIRECT_URL') || ScriptApp.getService().getUrl()));
@@ -190,7 +190,19 @@ function completaAuth_(p) {
 }
 
 /* ----------------------------------------------------------- SYNC */
-function syncBanca() {
+/* La banca (PSD2) consente solo 4 accessi al giorno senza che tu sia presente.
+   I giri automatici ne usano al massimo 3, così ne resta 1 per l'aggiornamento manuale. */
+function accessiOggi_() {
+  var lim = Date.now() - 24 * 3600 * 1000, l = [];
+  try { l = JSON.parse(PROP.getProperty('ACCESSI') || '[]'); } catch (x) { }
+  return l.filter(function (t) { return t > lim; });
+}
+function segnaAccesso_() { var l = accessiOggi_(); l.push(Date.now()); PROP.setProperty('ACCESSI', JSON.stringify(l)); }
+var MSG_LIMITE = 'Limite giornaliero della banca raggiunto (4 aggiornamenti ogni 24 ore): i dati si aggiornano da soli più tardi. Non è un errore.';
+
+function syncBanca(ev) {
+  var auto = !!(ev && ev.triggerUid !== undefined), usati = accessiOggi_().length;
+  if (usati >= (auto ? 3 : 4)) { if (!auto) PROP.setProperty('ULTIMO_ERRORE', MSG_LIMITE); return 0; }
   var conti = JSON.parse(PROP.getProperty('ACCOUNTS') || '[]');
   if (!conti.length && PROP.getProperty('SESSION_ID')) conti = recuperaConti_();
   if (!conti.length) {
@@ -202,13 +214,15 @@ function syncBanca() {
   var ultimo = PROP.getProperty('LAST_SYNC');
   // Molte banche italiane danno al massimo 90 giorni di storico: si prova dal più lungo al più corto
   var tentativi = ultimo ? [giorni_(new Date(ultimo), -10)] : [giorni_(new Date(), -89), giorni_(new Date(), -30)];
-  var nuovi = [], errori = [];
+  var nuovi = [], errori = [], limite = false;
   conti.forEach(function (c) {
     for (var i = 0; i < tentativi.length; i++) {
       try {
+        segnaAccesso_();
         nuovi = nuovi.concat(scaricaConto_(c, tentativi[i]));
         return;
       } catch (e) {
+        if (e.status === 429 || /RATE_LIMIT|multiplicity/i.test(e.message)) { limite = true; break; }
         errori.push(c.nome + ' (dal ' + tentativi[i] + '): ' + e.message);
         log_('syncBanca ' + c.nome + ' dal ' + tentativi[i], e);
         if (e.status === 401 || /expired|revoked|invalid session|session.*not.*(found|valid)/i.test(e.message)) {
@@ -219,6 +233,7 @@ function syncBanca() {
     }
   });
   var n = aggiungi_(nuovi, 'banca');
+  if (limite && !errori.length) { PROP.setProperty('ULTIMO_ERRORE', MSG_LIMITE); return n; }
   if (nuovi.length || !errori.length) {
     PROP.setProperty('LAST_SYNC', new Date().toISOString());
     if (PROP.getProperty('STATO') !== 'scaduto') PROP.setProperty('STATO', 'collegato');
