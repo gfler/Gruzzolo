@@ -274,9 +274,38 @@ function daEB_(t, conto) {
   var parte = dbit ? (t.creditor && t.creditor.name) : (t.debtor && t.debtor.name);
   var rem = (t.remittance_information || []).join(' ').trim();
   var desc = [parte, rem].filter(function (x) { return x; }).join(' — ') || t.note || '(senza descrizione)';
-  var data = t.booking_date || t.transaction_date || t.value_date || '';
+  // data reale dell'acquisto: la banca spesso "contabilizza" 1-3 giorni dopo
+  var data = dataReale_(desc, t.transaction_date, t.booking_date, t.value_date);
   var id = t.entry_reference || t.transaction_id || ('eb-' + hash_([data, imp.toFixed(2), desc].join('|')));
   return { id: String(id), data: data, ora: '', importo: Math.round(imp * 100) / 100, descrizione: desc, controparte: parte || '', mcc: t.merchant_category_code || '', conto: conto.nome };
+}
+
+/* Data vera di un movimento: 1) data scritta nella descrizione ("DEL 28.11", "IL 28/11/2026"),
+   2) transaction_date, 3) value_date, 4) booking_date. */
+function dataReale_(desc, trans, book, valuta) {
+  var rif = String(book || valuta || trans || '').slice(0, 10), m = String(desc || '').match(/\b(?:DEL|IL|DATA)\s+(\d{1,2})[.\/-](\d{1,2})(?:[.\/-](\d{2,4}))?/i);
+  if (m && /^\d{4}-\d{2}-\d{2}$/.test(rif)) {
+    var g = +m[1], mo = +m[2], y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : +rif.slice(0, 4);
+    if (g >= 1 && g <= 31 && mo >= 1 && mo <= 12) {
+      var d = new Date(Date.UTC(y, mo - 1, g)), r = new Date(rif + 'T00:00:00Z');
+      if (!m[3] && d - r > 4 * 86400000) d = new Date(Date.UTC(y - 1, mo - 1, g)); // es. acquisto di dicembre contabilizzato a gennaio
+      if (Math.abs(d - r) <= 12 * 86400000) return Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd');
+    }
+  }
+  return String(trans || valuta || book || '').slice(0, 10);
+}
+
+/* Esegui UNA volta dall'editor: corregge le date dei movimenti già scaricati. */
+function correggiDate() {
+  var sh = foglio_(SH_TX), v = righe_(sh), cambiate = 0;
+  var col = v.map(function (r) {
+    var vecchia = dataStr_(r[COL.data]), nuova = r[COL.origine] === 'banca' ? dataReale_(r[COL.descrizione], '', vecchia, '') : vecchia;
+    if (nuova !== vecchia) cambiate++;
+    return [nuova];
+  });
+  if (col.length) sh.getRange(2, COL.data + 1, col.length, 1).setValues(col);
+  Logger.log('Date corrette: ' + cambiate + ' su ' + v.length);
+  return cambiate;
 }
 
 /* Aggiunge movimenti evitando doppioni (stesso id, oppure stessa data+importo
