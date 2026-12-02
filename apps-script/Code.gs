@@ -85,6 +85,7 @@ function doPost(e) {
       case 'deleteRule': return json_(eliminaRegola_(body.chiave));
       case 'recategorize': return json_({ ok: true, aggiornati: ricategorizza_() });
       case 'deleteTx': return json_(eliminaMovimento_(body.id));
+      case 'setPrefs': PROP.setProperty('PREFS', JSON.stringify(body.prefs || {}).slice(0, 8500)); return json_({ ok: true });
       default: return json_({ ok: false, error: 'azione sconosciuta' });
     }
   } catch (err) {
@@ -440,7 +441,8 @@ function dati_() {
   var dati = righe_(foglio_(SH_TX)).map(function (r) {
     return [String(r[COL.id]), dataStr_(r[COL.data]), oraStr_(r[COL.ora]), Number(r[COL.importo]), String(r[COL.descrizione]), String(r[COL.esercente]), String(r[COL.chiave]), String(r[COL.categoria]), String(r[COL.fonte]), String(r[COL.canale]), String(r[COL.origine]), String(r[COL.conto])];
   });
-  return { ok: true, movimenti: dati, regole: regole_(), stato: stato_() };
+  var prefs = {}; try { prefs = JSON.parse(PROP.getProperty('PREFS') || '{}'); } catch (x) { }
+  return { ok: true, movimenti: dati, regole: regole_(), stato: stato_(), prefs: prefs };
 }
 
 function stato_() {

@@ -29,6 +29,8 @@ jobs:
       - name: Progetto Android
         run: |
           npx cap add android
+          # permessi: impronta digitale e vibrazione
+          sed -i '0,/<application/s##<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <application#' android/app/src/main/AndroidManifest.xml
           npx cap sync android
 
       - name: Icone
@@ -56,8 +58,8 @@ jobs:
       - name: Pubblica nelle Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Gruzzolo v1.0.${{ github.run_number }}
+          tag_name: v2.0.${{ github.run_number }}
+          name: Gruzzolo v2.0.${{ github.run_number }}
           body: Scarica **Gruzzolo.apk** qui sotto e aprilo dal telefono per installarlo.
           files: Gruzzolo.apk
           make_latest: true

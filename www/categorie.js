@@ -243,7 +243,7 @@ var Cat = (function () {
     var nome = s.replace(INTERMEDIARI, '').trim() || s;
     var chiave = nome.toLowerCase()
       .replace(/[^a-zà-ú0-9&' ]/gi, ' ')
-      .replace(/\b\d+\b/g, ' ')
+      .replace(/\S*\d\S*/g, ' ')
       .replace(/\b(srl|s\.r\.l|spa|s\.p\.a|snc|sas|ltd|gmbh|inc|llc|bv|sa|it|ita|italia|milano|mi|bergamo|bg|seriate|roma|torino|eu|com)\b/g, ' ')
       .replace(/\s+/g, ' ').trim()
       .split(' ').slice(0, 3).join(' ');
